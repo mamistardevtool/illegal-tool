@@ -1,0 +1,17 @@
+pkg install git
+
+pkg install python
+
+uygun yükseltme
+
+uygun güncelleme
+
+pip install colorama
+
+git clone https://github.com/s4m3dnotfound/LegacySMS.git
+
+cd LegacySMS
+
+pip install -r requirements.txt
+
+python LegacySMS.py
