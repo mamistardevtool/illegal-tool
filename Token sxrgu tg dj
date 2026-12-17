@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import requests
+import threading
+import time
+import sys
+import os
+from colorama import init, Fore, Style
+
+init(autoreset=True)
+
+# Discord API
+DISCORD_API = "https://discord.com/api/v9/users/@me"
+DISCORD_GUILDS_API = "https://discord.com/api/v9/users/@me/guilds"
+
+# Telegram API (bot token için)
+TELEGRAM_API = "https://api.telegram.org/bot{}/getMe"
+
+def check_discord_token(token):
+    """Discord token kontrolü (bot veya user token)."""
+    headers = {"Authorization": token.strip()}
+    try:
+        # Kullanıcı bilgisi al
+        r = requests.get(DISCORD_API, headers=headers, timeout=10)
+        if r.status_code == 200:
+            data = r.json()
+            token_type = "Bot" if token.startswith(("Bot ", "bot ")) else "User"
+            # Kullanıcı adı ve ID
+            username = data.get("username", "?")
+            user_id = data.get("id", "?")
+            # Sunucu/grup sayısı (user token için)
+            guild_count = "?"
+            if token_type == "User":
+                try:
+                    g = requests.get(DISCORD_GUILDS_API, headers=headers, timeout=10)
+                    if g.status_code == 200:
+                        guilds = g.json()
+                        guild_count = len(guilds)
+                except:
+                    pass
+            return {
+                "valid": True,
+                "type": token_type,
+                "username": username,
+                "user_id": user_id,
+                "guilds": guild_count,
+                "raw": data
+            }
+        elif r.status_code == 401:
+            return {"valid": False, "error": "Geçersiz token"}
+        else:
+            return {"valid": False, "error": f"HTTP {r.status_code}"}
+    except Exception as e:
+        return {"valid": False, "error": str(e)}
+
+def check_telegram_token(token):
+    """Telegram bot token kontrolü."""
+    token = token.strip()
+    try:
+        r = requests.get(TELEGRAM_API.format(token), timeout=10)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("ok"):
+                bot = data["result"]
+                return {
+                    "valid": True,
+                    "username": bot.get("username", "?"),
+                    "first_name": bot.get("first_name", "?"),
+                    "bot_id": bot.get("id", "?"),
+                    "raw": bot
+                }
+            else:
+                return {"valid": False, "error": data.get("description", "Geçersiz token")}
+        else:
+            return {"valid": False, "error": f"HTTP {r.status_code}"}
+    except Exception as e:
+        return {"valid": False, "error": str(e)}
+
+def format_discord_output(result):
+    if result["valid"]:
+        return f"✅ GEÇERLİ | {result['type']} | {result['username']} ({result['user_id']}) | Sunucu: {result['guilds']}"
+    else:
+        return f"❌ GEÇERSİZ | {result['error']}"
+
+def format_telegram_output(result):
+    if result["valid"]:
+        return f"✅ GEÇERLİ | @{result['username']} | {result['first_name']} | ID: {result['bot_id']}"
+    else:
+        return f"❌ GEÇERSİZ | {result['error']}"
+
+def canli_ekran_guncelle(service, toplam, islenen, gecerli_say, gecersiz_say, sonuclar, son_birkac):
+    os.system('cls' if os.name == 'nt' else 'clear')
+    print(Fore.MAGENTA + Style.BRIGHT + "╔══════════════════════════════════════════════════════╗")
+    print(f"║     TOKEN SORGULAMA PRO - {service.upper()}                 ║")
+    print("║                 @triumphad                          ║")
+    print("╚══════════════════════════════════════════════════════╝" + Style.RESET_ALL)
+    print()
+    yuzde = (islenen / toplam * 100) if toplam > 0 else 0
+    print(Fore.CYAN + f"📊 İLERLEME   : {islenen}/{toplam} (%{yuzde:.1f})")
+    print(Fore.GREEN + f"✅ GEÇERLİ    : {gecerli_say}")
+    print(Fore.RED + f"❌ GEÇERSİZ   : {gecersiz_say}")
+    print(Fore.MAGENTA + "─" * 56)
+    print(Fore.YELLOW + "🔴 SON 5 SONUÇ:")
+    for s in reversed(son_birkac[-5:]):
+        if "✅" in s:
+            renk = Fore.GREEN
+        elif "❌" in s:
+            renk = Fore.RED
+        else:
+            renk = Fore.YELLOW
+        print(renk + s)
+    print(Fore.MAGENTA + "─" * 56)
+    if service == "discord" and gecerli_say > 0:
+        print(Fore.GREEN + "🔴 GEÇERLİ TOKENLER (son 10):")
+        g_list = [s for s in sonuclar if s["valid"]]
+        for idx, t in enumerate(g_list[-10:], 1):
+            out = format_discord_output(t)
+            print(Fore.GREEN + f"   {idx}. {out}")
+    elif service == "telegram" and gecerli_say > 0:
+        print(Fore.GREEN + "🔴 GEÇERLİ TOKENLER (son 10):")
+        g_list = [s for s in sonuclar if s["valid"]]
+        for idx, t in enumerate(g_list[-10:], 1):
+            out = format_telegram_output(t)
+            print(Fore.GREEN + f"   {idx}. {out}")
+
+def discord_menu():
+    print(Fore.YELLOW + "\nDiscord Token Kontrolü")
+    print("[1] Tek token")
+    print("[2] Dosyadan toplu")
+    print("[3] Metin yapıştır")
+    sec = input("Seçim: ").strip()
+    if sec == '1':
+        token = input("Token: ").strip()
+        if not token:
+            return
+        print(Fore.CYAN + "Kontrol ediliyor...")
+        res = check_discord_token(token)
+        print()
+        print(format_discord_output(res))
+        if res["valid"]:
+            print(Fore.CYAN + f"  └─ Tip: {res['type']}, ID: {res['user_id']}")
+        input("\nEnter ile devam...")
+    elif sec == '2':
+        yol = input("Dosya yolu: ").strip()
+        if not os.path.exists(yol):
+            print(Fore.RED + "Dosya yok")
+            input("Devam...")
+            return
+        with open(yol, 'r', encoding='utf-8', errors='ignore') as f:
+            tokens = [line.strip() for line in f if line.strip()]
+        if not tokens:
+            print(Fore.RED + "Dosya boş")
+            return
+        toplu_kontrol_discord(tokens)
+    elif sec == '3':
+        print(Fore.YELLOW + "Tokenleri yapıştır (her satırda bir token, boş satır bitir):")
+        lines = []
+        while True:
+            line = input()
+            if line == "":
+                break
+            lines.append(line)
+        if not lines:
+            return
+        toplu_kontrol_discord(lines)
+    else:
+        print(Fore.RED + "Geçersiz")
+
+def telegram_menu():
+    print(Fore.YELLOW + "\nTelegram Bot Token Kontrolü")
+    print("[1] Tek token")
+    print("[2] Dosyadan toplu")
+    print("[3] Metin yapıştır")
+    sec = input("Seçim: ").strip()
+    if sec == '1':
+        token = input("Token: ").strip()
+        if not token:
+            return
+        print(Fore.CYAN + "Kontrol ediliyor...")
+        res = check_telegram_token(token)
+        print()
+        print(format_telegram_output(res))
+        if res["valid"]:
+            print(Fore.CYAN + f"  └─ Bot: @{res['username']}, İsim: {res['first_name']}")
+        input("\nEnter ile devam...")
+    elif sec == '2':
+        yol = input("Dosya yolu: ").strip()
+        if not os.path.exists(yol):
+            print(Fore.RED + "Dosya yok")
+            input("Devam...")
+            return
+        with open(yol, 'r', encoding='utf-8', errors='ignore') as f:
+            tokens = [line.strip() for line in f if line.strip()]
+        if not tokens:
+            print(Fore.RED + "Dosya boş")
+            return
+        toplu_kontrol_telegram(tokens)
+    elif sec == '3':
+        print(Fore.YELLOW + "Tokenleri yapıştır (her satırda bir token, boş satır bitir):")
+        lines = []
+        while True:
+            line = input()
+            if line == "":
+                break
+            lines.append(line)
+        if not lines:
+            return
+        toplu_kontrol_telegram(lines)
+    else:
+        print(Fore.RED + "Geçersiz")
+
+def toplu_kontrol_discord(tokens):
+    toplam = len(tokens)
+    sonuclar = []
+    kilit = threading.Lock()
+    islenen = 0
+    def worker(token):
+        nonlocal islenen
+        res = check_discord_token(token)
+        with kilit:
+            sonuclar.append(res)
+            islenen += 1
+            gecerli = len([s for s in sonuclar if s["valid"]])
+            gecersiz = len(sonuclar) - gecerli
+            son_birkac = [format_discord_output(s) for s in sonuclar]
+            canli_ekran_guncelle("discord", toplam, islenen, gecerli, gecersiz, sonuclar, son_birkac)
+    threads = []
+    for tok in tokens:
+        t = threading.Thread(target=worker, args=(tok,))
+        t.start()
+        threads.append(t)
+        if len(threads) >= 10:
+            for t in threads:
+                t.join()
+            threads = []
+        time.sleep(0.05)
+    for t in threads:
+        t.join()
+    print(Fore.GREEN + "\n✅ İŞLEM TAMAMLANDI!")
+    gecerli_list = [s for s in sonuclar if s["valid"]]
+    if gecerli_list:
+        kaydet = input("Geçerli tokenleri dosyaya kaydet? (e/h): ").strip().lower()
+        if kaydet == 'e':
+            dosya = input("Dosya adı: ").strip()
+            with open(dosya, 'w', encoding='utf-8') as f:
+                for idx, s in enumerate(gecerli_list):
+                    f.write(f"{idx+1}. {s.get('username', '?')} - {s.get('user_id', '?')}\n")
+            print(Fore.GREEN + f"Kaydedildi: {dosya}")
+    input("Ana menü için Enter...")
+
+def toplu_kontrol_telegram(tokens):
+    toplam = len(tokens)
+    sonuclar = []
+    kilit = threading.Lock()
+    islenen = 0
+    def worker(token):
+        nonlocal islenen
+        res = check_telegram_token(token)
+        with kilit:
+            sonuclar.append(res)
+            islenen += 1
+            gecerli = len([s for s in sonuclar if s["valid"]])
+            gecersiz = len(sonuclar) - gecerli
+            son_birkac = [format_telegram_output(s) for s in sonuclar]
+            canli_ekran_guncelle("telegram", toplam, islenen, gecerli, gecersiz, sonuclar, son_birkac)
+    threads = []
+    for tok in tokens:
+        t = threading.Thread(target=worker, args=(tok,))
+        t.start()
+        threads.append(t)
+        if len(threads) >= 10:
+            for t in threads:
+                t.join()
+            threads = []
+        time.sleep(0.05)
+    for t in threads:
+        t.join()
+    print(Fore.GREEN + "\n✅ İŞLEM TAMAMLANDI!")
+    gecerli_list = [s for s in sonuclar if s["valid"]]
+    if gecerli_list:
+        kaydet = input("Geçerli tokenleri dosyaya kaydet? (e/h): ").strip().lower()
+        if kaydet == 'e':
+            dosya = input("Dosya adı: ").strip()
+            with open(dosya, 'w', encoding='utf-8') as f:
+                for s in gecerli_list:
+                    f.write(f"@{s['username']} - {s['first_name']} (ID: {s['bot_id']})\n")
+            print(Fore.GREEN + f"Kaydedildi: {dosya}")
+    input("Ana menü için Enter...")
+
+def main():
+    while True:
+        os.system('cls' if os.name == 'nt' else 'clear')
+        print(Fore.MAGENTA + Style.BRIGHT + "╔════════════════════════════════════════╗")
+        print("║      TOKEN SORGU        ║")
+        print("║            @acimasizlastim                  ║")
+        print("╚════════════════════════════════════════╝" + Style.RESET_ALL)
+        print()
+        print(Fore.GREEN + "[1] Discord Token Sorgula")
+        print(Fore.GREEN + "[2] Telegram Bot Token Sorgula")
+        print(Fore.RED + "[3] Çıkış")
+        secim = input(Fore.WHITE + "Seçim: ").strip()
+        if secim == '1':
+            discord_menu()
+        elif secim == '2':
+            telegram_menu()
+        elif secim == '3':
+            print(Fore.CYAN + "Çıkılıyor...")
+            break
+        else:
+            print(Fore.RED + "Geçersiz")
+            time.sleep(1)
+
+if __name__ == "__main__":
+    main()
