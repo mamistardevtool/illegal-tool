@@ -1,0 +1,289 @@
+import os
+import sys
+import time
+import requests
+import random
+import json
+import zipfile
+import re
+import base64
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+
+REQUIRED_URL = "discord.gg/jpZ8wN2Na3"
+REQUIRED_SIGN = "by mamistardev"
+
+BANNER = r"""
+  ____   _    __  __  _   _ ____  _   _ 
+ |  _ \ / \  \ \/ / | | | | __ )| | | |
+ | |_) / _ \  \  /  | |_| |  _ \| | | |
+ |  __/ ___ \ /  \  |  _  | |_) | |_| |
+ |_| /_/   \_\_/\_\ |_| |_|____/ \___/ 
+                                       
+ url: {url}
+ by mamistardev
+""".format(url=REQUIRED_URL)
+
+if REQUIRED_URL not in BANNER or REQUIRED_SIGN not in BANNER:
+    print("[-] INTEGRITY FAILED.")
+    sys.exit(1)
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+}
+OUTDIR = os.path.join(os.path.expanduser("~"), "Downloads")
+if not os.path.exists(OUTDIR):
+    os.makedirs(OUTDIR)
+
+def clear():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def req(method, endpoint, payload=None):
+    url = "https://discord.com/api/v10" + endpoint
+    while True:
+        try:
+            r = requests.request(method, url, headers=HEADERS, json=payload, timeout=15)
+            if r.status_code == 429:
+                wait = r.json().get("retry_after", 2)
+                time.sleep(wait)
+                continue
+            return r
+        except:
+            time.sleep(1)
+
+def check_token():
+    clear()
+    print(BANNER)
+    sys.stdout.write("\n[?] Discord Token girin: ")
+    sys.stdout.flush()
+    token = sys.stdin.readline().strip()
+    
+    if not token:
+        print("\r[-] Token Hatalı! Lütfen tekrar deneyin.        ")
+        time.sleep(2)
+        return None
+    
+    HEADERS["Authorization"] = token
+    r = req("GET", "/users/@me")
+    
+    if r.status_code == 200:
+        print("\r[+] Doğrulandı: " + r.json()['username'] + "                     ")
+        time.sleep(1)
+        return token
+    else:
+        print("\r[-] Başarısız (Geçersiz Token). Tekrar deneyin.     ")
+        time.sleep(2)
+        return None
+
+def clone_guild_profile(source_id, target_id):
+    print("[*] Sunucu profili kopyalanıyor...")
+    src_r = req("GET", "/guilds/" + source_id + "?with_counts=true")
+    if src_r.status_code != 200: return
+    
+    src_data = src_r.json()
+    name = src_data.get("name", "Cloned Server")
+    description = src_data.get("description", "")
+    
+    req("PATCH", "/guilds/" + target_id, {"name": name, "description": description})
+    
+    icon_hash = src_data.get("icon")
+    if icon_hash:
+        ext = "gif" if icon_hash.startswith("a_") else "png"
+        icon_url = "https://cdn.discordapp.com/icons/" + source_id + "/" + icon_hash + "." + ext + "?size=1024"
+        try:
+            img_data = requests.get(icon_url).content
+            b64_icon = "data:image/" + ext + ";base64," + base64.b64encode(img_data).decode()
+            req("PATCH", "/guilds/" + target_id, {"icon": b64_icon})
+        except: pass
+
+def delete_target_guild(target_id):
+    print("\n[*] Hedef sunucu temizleniyor: " + target_id)
+    r = req("GET", "/guilds/" + target_id + "/channels")
+    if r.status_code == 200:
+        for ch in r.json():
+            req("DELETE", "/channels/" + ch['id'])
+            time.sleep(0.2)
+            
+    r = req("GET", "/guilds/" + target_id + "/roles")
+    if r.status_code == 200:
+        for role in r.json():
+            if role["name"] != "@everyone" and not role["managed"]:
+                req("DELETE", "/guilds/" + target_id + "/roles/" + role['id'])
+                time.sleep(0.2)
+
+def remap_perms(overwrites, role_map):
+    return [{"id": role_map[ow["id"]], "type": 0, "allow": ow["allow"], "deny": ow["deny"]} for ow in overwrites if ow["type"] == 0 and ow["id"] in role_map]
+
+def create_role(role, target_id):
+    if role["name"] == "@everyone": return None
+    payload = {"name": role["name"], "permissions": role["permissions"], "color": role["color"], "hoist": role["hoist"], "mentionable": role["mentionable"]}
+    res = req("POST", "/guilds/" + target_id + "/roles", payload)
+    if res.status_code in (200, 201):
+        return (role["id"], res.json()["id"])
+    return None
+
+def create_channel(ch, target_id, role_map, cat_map):
+    if ch["type"] == 4:
+        payload = {"name": ch["name"], "type": 4, "permission_overwrites": remap_perms(ch.get("permission_overwrites", []), role_map)}
+        res = req("POST", "/guilds/" + target_id + "/channels", payload)
+        if res.status_code == 201:
+            return (ch["id"], res.json()["id"])
+    elif ch["type"] in (0, 2, 5):
+        payload = {
+            "name": ch["name"], "type": ch["type"], "parent_id": cat_map.get(ch.get("parent_id")),
+            "topic": ch.get("topic", ""), "nsfw": ch.get("nsfw", False),
+            "permission_overwrites": remap_perms(ch.get("permission_overwrites", []), role_map)
+        }
+        res = req("POST", "/guilds/" + target_id + "/channels", payload)
+        if res.status_code == 201:
+            return (ch["id"], res.json()["id"])
+    return None
+
+def clone_structure(source_id, target_id):
+    print("\n[*] Yapı kopyalanıyor (3 Thread)...")
+    src_roles = req("GET", "/guilds/" + source_id + "/roles").json()
+    src_channels = req("GET", "/guilds/" + source_id + "/channels").json()
+    
+    role_map = {}
+    print("[*] Roller oluşturuluyor...")
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(create_role, r, target_id) for r in src_roles]
+        for f in futures:
+            res = f.result()
+            if res:
+                role_map[res[0]] = res[1]
+                print("  [+] Rol: " + res[0])
+
+    print("[*] Kanallar oluşturuluyor...")
+    cat_map = {}
+    cats = [c for c in src_channels if c["type"] == 4]
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(create_channel, c, target_id, role_map, {}) for c in cats]
+        for f in futures:
+            res = f.result()
+            if res:
+                cat_map[res[0]] = res[1]
+                print("  [+] Kategori oluşturuldu.")
+
+    normals = [c for c in src_channels if c["type"] in (0, 2, 5)]
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(create_channel, c, target_id, role_map, cat_map) for c in normals]
+        for f in futures:
+            res = f.result()
+            if res:
+                print("  [+] Kanal oluşturuldu.")
+    print("[+] Yapı kopyalandı!")
+
+def scrape_channel_data(ch):
+    ch_id = ch["id"]
+    ch_name = re.sub(r'[\\/*?:"<>|]', "", ch["name"])
+    msgs = []
+    last_id = None
+    
+    for _ in range(20):
+        url = "/channels/" + ch_id + "/messages?limit=100"
+        if last_id: url += "&before=" + last_id
+        res = req("GET", url)
+        if res.status_code != 200 or not res.json(): break
+        batch = res.json()
+        msgs.extend(batch)
+        last_id = batch[-1]["id"]
+        time.sleep(0.2)
+
+    if not msgs: return None
+
+    txt_content = ""
+    files_data = []
+    
+    for m in reversed(msgs):
+        author = m["author"]["username"]
+        content = m.get("content", "")
+        ts = m["timestamp"].replace("T", " ").split(".")[0]
+        txt_content += "[" + ts + "] " + author + ": " + content + "\n"
+        
+        for att in m.get("attachments", []):
+            try:
+                fr = requests.get(att["url"], timeout=10)
+                if fr.status_code == 200:
+                    files_data.append((ch_name, att['filename'], fr.content))
+            except: pass
+            
+    return (ch_name, txt_content, files_data)
+
+def download_history(source_id):
+    print("\n[*] Sunucu arşivi oluşturuluyor...")
+    gr = req("GET", "/guilds/" + source_id + "?with_counts=true")
+    guild_name = "Server"
+    if gr.status_code == 200:
+        guild_name = re.sub(r'[\\/*?:"<>|]', "", gr.json()["name"])
+        
+    zip_filename = os.path.join(OUTDIR, guild_name + "_Backup.zip")
+    
+    r = req("GET", "/guilds/" + source_id + "/channels")
+    if r.status_code != 200: return
+    channels = [c for c in r.json() if c["type"] in (0, 5)]
+    
+    print("[*] " + str(len(channels)) + " kanal taranıyor...")
+    
+    with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("info.txt", "Server: " + guild_name + "\nDate: " + str(datetime.now()))
+        
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            futures = [executor.submit(scrape_channel_data, ch) for ch in channels]
+            
+            for f in futures:
+                res = f.result()
+                if res:
+                    ch_name, txt_content, files_data = res
+                    zf.writestr("messages/" + ch_name + ".txt", txt_content.encode('utf-8'))
+                    for f_ch, f_name, f_bytes in files_data:
+                        zf.writestr("files/" + f_ch + "/" + f_name, f_bytes)
+            
+    print("\n[+] Sunucu Kopyalandı. Dosya: " + zip_filename)
+
+def get_valid_id(prompt_text):
+    while True:
+        sys.stdout.write(prompt_text)
+        sys.stdout.flush()
+        val = sys.stdin.readline().strip()
+        
+        if not val:
+            print("\r[-] HATA: ID boş bırakılamaz!        ")
+            time.sleep(1)
+            continue
+            
+        if not val.isdigit():
+            print("\r[-] HATA: ID sadece sayılardan oluşmalıdır!    ")
+            time.sleep(1.5)
+            continue
+            
+        return val
+
+def main():
+    while True:
+        token = check_token()
+        if not token: continue
+        
+        clear()
+        print(BANNER)
+        
+        source_id = get_valid_id("\n[?] Hedef (Kaynak) Sunucu ID: ")
+        target_id = get_valid_id("[?] Kendi (Hedef) Sunucu ID: ")
+        
+        delete_target_guild(target_id)
+        clone_guild_profile(source_id, target_id)
+        clone_structure(source_id, target_id)
+        
+        print("\n[+] Sunucu Kopyalandı. Sunucuna Bakabilirsin.")
+        download_history(source_id)
+        
+        input("\nDevam etmek için Enter bas yarram...")
+        clear()
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n[-] Çıkış yapıldı.")
+        sys.exit(0)
