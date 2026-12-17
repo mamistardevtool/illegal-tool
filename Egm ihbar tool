@@ -1,0 +1,136 @@
+import os, re, sys, time, ssl, urllib.request, urllib.parse, http.cookiejar
+
+URL = "https://onlineislemler.egm.gov.tr/sayfalar/ihbar.aspx"
+UA = ("Mozilla/5.0 (Linux; Android 12; SM-G991B) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+
+try:
+    from colorama import Fore, Style, init
+    init(autoreset=True)
+except ImportError:
+    class Dummy:
+        def __getattr__(self, name): return ""
+    Fore = Style = Dummy()
+    def init(*a): pass
+
+def ekran_temizle():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def banner_yaz():
+    e_harf = f"{Fore.RED}{Style.BRIGHT}\n  ███████╗"
+    e_harf += "\n  ██╔════╝"
+    e_harf += "\n  █████╗  "
+    e_harf += "\n  ██╔══╝  "
+    e_harf += "\n  ███████╗"
+    e_harf += "\n  ╚══════╝"
+    e_harf += f"{Style.RESET_ALL}"
+
+    gm_harf = f"{Fore.BLUE}{Style.BRIGHT}"
+    gm_harf += "\n   ██████╗ ███╗   ███╗"
+    gm_harf += "\n  ██╔════╝ ████╗ ████║"
+    gm_harf += "\n  ██║  ███╗██╔████╔██║"
+    gm_harf += "\n  ██║   ██║██║╚██╔╝██║"
+    gm_harf += "\n  ╚██████╔╝██║ ╚═╝ ██║"
+    gm_harf += "\n   ╚═════╝ ╚═╝     ╚═╝"
+    gm_harf += f"{Style.RESET_ALL}"
+
+    for l1, l2 in zip(e_harf.strip("\n").split("\n"), gm_harf.strip("\n").split("\n")):
+        print(l1 + " " + l2)
+
+    print()
+    print(f"  {Fore.WHITE}Kurucu - Mamistadev{Style.RESET_ALL}")
+    print(f"  {Fore.YELLOW}Pazarhane #Kralliyet EGM İhbar Tools 🚔🚑{Style.RESET_ALL}")
+    print(f"  {Fore.LIGHTBLACK_EX}────────────────────────────────────────────────{Style.RESET_ALL}\n")
+
+def ihbar_gonder():
+    ekran_temizle()
+    banner_yaz()
+
+    print(f"  {Fore.CYAN}═══ İHBAR BİLGİLERİ ═══{Style.RESET_ALL}")
+    baslik   = input(f"  {Fore.WHITE}İhbar Başlığı: {Style.RESET_ALL}").strip()
+    aciklama = input(f"  {Fore.WHITE}İhbar Açıklaması: {Style.RESET_ALL}").strip()
+    sehir    = input(f"  {Fore.WHITE}Şehir: {Style.RESET_ALL}").strip()
+    ilce     = input(f"  {Fore.WHITE}İlçe: {Style.RESET_ALL}").strip()
+    telefon  = input(f"  {Fore.WHITE}Telefon Numarası: {Style.RESET_ALL}").strip()
+
+    if not all([baslik, aciklama, sehir, ilce, telefon]):
+        print(f"\n  {Fore.RED}[!] Hata: Tüm alanlar zorunludur.{Style.RESET_ALL}")
+        time.sleep(2)
+        return
+
+    print(f"\n  {Fore.CYAN}[*] Sunucuya bağlanılıyor...{Style.RESET_ALL}")
+
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(cj),
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context())
+    )
+    opener.addheaders = [("User-Agent", UA), ("Accept-Language", "tr")]
+
+    try:
+        r = opener.open(URL, timeout=20)
+        html = r.read().decode("utf-8", "replace")
+
+        payload = {}
+        for m in re.finditer(r'<input[^>]*type=["\']hidden["\'][^>]*>', html, re.I):
+            tag = m.group(0)
+            n = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
+            v = re.search(r'value=["\']([^"\']*)["\']', tag, re.I)
+            if n:
+                payload[n.group(1)] = v.group(1) if v else ""
+
+        payload.update({
+            "ctl00$ContentPlaceHolder1$txtBaslik": baslik,
+            "ctl00$ContentPlaceHolder1$txtAciklama": aciklama,
+            "ctl00$ContentPlaceHolder1$txtSehir": sehir,
+            "ctl00$ContentPlaceHolder1$txtIlce": ilce,
+            "ctl00$ContentPlaceHolder1$txtTelefon": telefon,
+            "ctl00$ContentPlaceHolder1$btnGonder": "Gönder"
+        })
+
+        data = urllib.parse.urlencode(payload).encode("utf-8")
+        req = urllib.request.Request(URL, data=data, headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Referer": URL,
+            "Origin": "https://onlineislemler.egm.gov.tr"
+        })
+
+        print(f"  {Fore.CYAN}[*] Veriler gönderiliyor...{Style.RESET_ALL}")
+        r2 = opener.open(req, timeout=20)
+        body = r2.read().decode("utf-8", "replace")
+
+        if r2.status == 200:
+            if "başarı" in body.lower() or "kayded" in body.lower():
+                print(f"\n  {Fore.GREEN}{Style.BRIGHT}[✔] İhbar BAŞARIYLA GÖNDERİLDİ! (HTTP 200){Style.RESET_ALL}")
+            else:
+                print(f"\n  {Fore.GREEN}[✔] Sunucu yanıtı: HTTP 200 (Başarılı){Style.RESET_ALL}")
+                print(f"  {Fore.LIGHTBLACK_EX}Sunucu formu kabul etti.{Style.RESET_ALL}")
+        else:
+            print(f"\n  {Fore.YELLOW}[?] Yanıt Kodu: HTTP {r2.status}{Style.RESET_ALL}")
+
+    except urllib.error.HTTPError as e:
+        print(f"\n  {Fore.RED}[!] HTTP Hatası: {e.code} - {e.reason}{Style.RESET_ALL}")
+    except Exception as e:
+        print(f"\n  {Fore.RED}[!] Bağlantı Hatası: {e}{Style.RESET_ALL}")
+
+def ana_menu():
+    while True:
+        ekran_temizle()
+        banner_yaz()
+        print(f"  {Fore.WHITE}[1] İhbar Gönder{Style.RESET_ALL}")
+        print(f"  {Fore.WHITE}[0] Çıkış{Style.RESET_ALL}\n")
+        sec = input(f"  {Fore.CYAN}Seçim 🚔 → {Style.RESET_ALL}").strip()
+        if sec == "1":
+            ihbar_gonder()
+            print()
+            input(f"  {Fore.LIGHTBLACK_EX}Devam için Enter…{Style.RESET_ALL}")
+        elif sec == "0":
+            ekran_temizle()
+            print(f"  {Fore.RED}Görüşürüz.{Style.RESET_ALL}")
+            sys.exit(0)
+
+if __name__ == "__main__":
+    try:
+        ana_menu()
+    except KeyboardInterrupt:
+        print(f"\n  {Fore.RED}[*] Durduruldu.{Style.RESET_ALL}")
