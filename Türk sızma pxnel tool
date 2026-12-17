@@ -1,0 +1,120 @@
+import os
+import sys
+import json
+import ssl
+import urllib.request
+
+if os.name == 'nt':
+    os.system('')
+
+BLUE = '\033[94m'
+CYAN = '\033[96m'
+MAGENTA = '\033[95m'
+YELLOW = '\033[93m'
+GREEN = '\033[92m'
+RED = '\033[91m'
+WHITE = '\033[97m'
+RESET = '\033[0m'
+BOLD = '\033[1m'
+
+REQUIRED_URL = "https://discord.gg/tekelci"
+BASE_URL = "https://mayto.pro"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Content-Type": "application/json",
+    "Origin": BASE_URL,
+    "Referer": BASE_URL + "/",
+}
+
+MENU = {
+    1: {"name": "Telefon Sızma", "endpoint": "/api/query/premium-telefon-sizma", "key": "query", "prompt": "Telefon No", "fields": ["GSM", "Cihaz", "Operatör"]},
+    2: {"name": "Premium Gizli Dosya", "endpoint": "/api/query/premium-gizli-dosya", "key": "query", "prompt": "Dosya Yolu", "fields": ["Dosya", "Tür", "Boyut"]},
+    3: {"name": "Canlı Konum", "endpoint": "/api/query/premium-canli-konum", "key": "query", "prompt": "GSM", "fields": ["GSM", "Konum", "Enlem", "Boylam"]},
+    4: {"name": "WhatsApp Sızma", "endpoint": "/api/query/premium-whatsapp", "key": "query", "prompt": "GSM", "fields": ["GSM", "Ad Soyad", "Son Görülme"]},
+    5: {"name": "IG Hesap Çalma", "endpoint": "/api/query/premium-instagram", "key": "username", "prompt": "Kullanıcı Adı", "fields": ["Kullanıcı", "Ad Soyad", "E-posta"]},
+    6: {"name": "IBAN -> TC", "endpoint": "/api/query/premium-iban-tc", "key": "tc", "prompt": "TC No (11 haneli)", "fields": ["IBAN", "TC", "Ad Soyad"]},
+    7: {"name": "Plaka Sorgu", "endpoint": "/api/query/premium-plaka", "key": "plaka", "prompt": "Plaka", "fields": ["Plaka", "Marka", "Model", "Yıl"]},
+    8: {"name": "WiFi Kır", "endpoint": "/api/query/premium-wifi", "key": "ssid", "prompt": "WiFi Adı", "fields": ["SSID", "Şifre", "Güvenlik"]},
+    9: {"name": "E-Okul Not", "endpoint": "/api/query/premium-eokul", "key": "query", "prompt": "Öğrenci No", "fields": ["Öğrenci No", "Ad Soyad", "Okul"]},
+}
+
+def clear():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def draw():
+    print(BLUE + BOLD + r"""
+████████╗███████╗██╗  ██╗███████╗██╗      ██████╗██╗███████╗
+╚══██╔══╝██╔════╝██║ ██╔╝██╔════╝██║     ██╔════╝██║██╔════╝
+   ██║   █████╗  █████╔╝ █████╗  ██║     ██║     ██║███████╗
+   ██║   ██╔══╝  ██╔═██╗ ██╔══╝  ██║     ██║     ██║╚════██║
+   ██║   ███████╗██║  ██╗███████╗███████╗╚██████╗██║███████║
+   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝╚══════╝ ╚═════╝╚═╝╚══════╝
+""" + CYAN + "                 [ TEKELCİ SORGU ]\n" + MAGENTA + "              {}\n".format(REQUIRED_URL) + RESET, flush=True)
+    
+    print(WHITE + "==========================================================", flush=True)
+    for k, v in MENU.items():
+        print(" [{0}] {1}".format(k, v['name']), flush=True)
+    print(" [0] Çıkış", flush=True)
+    print("==========================================================", flush=True)
+
+def req(idx, val):
+    info = MENU[idx]
+    payload = json.dumps({info["key"]: val}).encode('utf-8')
+    
+    req_obj = urllib.request.Request(BASE_URL + info["endpoint"], data=payload, headers=HEADERS, method="POST")
+    
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+
+    try:
+        with urllib.request.urlopen(req_obj, timeout=10, context=ctx) as resp:
+            raw = resp.read().decode('utf-8')
+            j = json.loads(raw)
+            d = j.get("data", [{}])[0] if j.get("ok") and j.get("data") else {}
+            
+            print(YELLOW + "\n--- SONUÇ ---", flush=True)
+            for f in info["fields"]:
+                print("{0}: {1}".format(f, d.get(f, 'none')), flush=True)
+            print(RESET, flush=True)
+    except Exception:
+        print(RED + "\n--- HATA ---", flush=True)
+        for f in info["fields"]:
+            print("{0}: none".format(f), flush=True)
+        print(RESET, flush=True)
+
+def main():
+    if REQUIRED_URL != "https://discord.gg/tekelci":
+        sys.exit()
+
+    clear()
+    draw()
+        
+    while True:
+        c = input(GREEN + "\nSeçim yap (1-9): " + RESET).strip()
+        
+        if c == '0':
+            break
+            
+        if not c.isdigit() or int(c) not in MENU:
+            continue
+            
+        idx = int(c)
+        
+        clear()
+        draw()
+        print(WHITE + "\n[{}]".format(MENU[idx]['name']), flush=True)
+        
+        v = input(GREEN + "{} gir: ".format(MENU[idx]['prompt']) + RESET).strip()
+        
+        if v:
+            req(idx, v)
+            input(MAGENTA + "\nDevam etmek için Enter'a bas..." + RESET)
+            clear()
+            draw()
+
+if __name__ == "__main__":
+    main()
