@@ -1,0 +1,67 @@
+import random
+import sys
+import time
+
+
+def matrix_print(text, delay=0.02):
+  for char in text:
+    sys.stdout.write(char)
+    sys.stdout.flush()
+    time.sleep(delay)
+  print()
+
+
+def run_process():
+  print("[+] Güvenli tünel (Tunnel-v4) oluşturuluyor...")
+  time.sleep(1.5)
+
+  print("[+] Hedef ağ taraması tamamlandı.")
+  time.sleep(1)
+
+  hedef_ip = input("Hedef Telefon IP Adresi Girin: ")
+  hedef_mail = input("Hedef Mail Adresi Girin: ")
+
+  print(
+      f"\n[+] Hedef IP: {hedef_ip} ve Mail: {hedef_mail} üzerinden hedef cihaza"
+      " sızılıyor..."
+  )
+  time.sleep(2)
+
+  print("[+] Kamera akışı başlatılıyor...")
+  for i in range(1, 4):
+    print(f"[*] Kamera bağlantısı deneniyor... (Deneme {i}/3)")
+    time.sleep(1.5)
+
+  print("[!] Uyarı: Kamera erişimi sağlandı.")
+  time.sleep(1)
+  print("[*] Akış verileri alınıyor...")
+  time.sleep(2)
+
+  print("\n[+] GALERİ SIZMA İŞLEMİ BAŞLATILDI...")
+  time.sleep(1)
+
+  kategoriler = [
+      "Screenshots",
+      "WhatsApp Images",
+      "Camera Roll",
+      "Instagram",
+      "Downloads",
+  ]
+
+  for i in range(1, 101):
+    kat = random.choice(kategoriler)
+    rastgele_sayi = random.randint(1000, 9999)
+    print(
+        f"[%{i:2d}] {kat} dizini taranıyor... Dosya:"
+        f" IMG_{rastgele_sayi}_2026.jpg indiriliyor..."
+    )
+    time.sleep(random.uniform(0.1, 0.4))
+
+  print(
+      "\n[+] İşlem tamamlandı. Tüm veriler başarıyla uzak sunucuya aktarıldı."
+  )
+  input("\nÇıkmak için ENTER tuşuna basın...")
+
+
+if __name__ == "__main__":
+  run_process()
