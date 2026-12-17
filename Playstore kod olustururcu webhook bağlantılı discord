@@ -1,0 +1,104 @@
+import os
+import sys
+import time
+import json
+import random
+import string
+import urllib.request
+import urllib.error
+import threading
+
+BLUE = '\033[94m'
+GREEN = '\033[92m'
+RED = '\033[91m'
+RESET = '\033[0m'
+BOLD = '\033[1m'
+
+BANNER = f"""{BLUE}{BOLD}
+████████╗███████╗██╗  ██╗███████╗██╗      ██████╗██╗
+╚══██╔══╝██╔════╝██║ ██╔╝██╔════╝██║     ██╔════╝██║
+   ██║   █████╗  █████╔╝ █████╗  ██║     ██║     ██║
+   ██║   ██╔══╝  ██╔═██╗ ██╔══╝  ██║     ██║     ██║
+   ██║   ███████╗██║  ██╗███████╗███████╗╚██████╗██║
+   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝╚══════╝ ╚═════╝╚═╝
+{RESET}"""
+
+lock = threading.Lock()
+
+def generate_code():
+    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=12))
+
+def send_to_webhook(webhook_url, code):
+    if not webhook_url.startswith("https://discord.com/api/webhooks/") and not webhook_url.startswith("https://canary.discord.com/api/webhooks/"):
+        return False, "Gecersiz URL"
+        
+    payload = {"content": code}
+    data = json.dumps(payload).encode('utf-8')
+    req = urllib.request.Request(webhook_url, data=data, method="POST")
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('User-Agent', 'Mozilla/5.0')
+    
+    try:
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return True, ""
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            return "RATE_LIMIT", ""
+        return False, f"HTTP {e.code}"
+    except Exception:
+        return False, "Baglanti Hatasi"
+
+def worker(webhooks):
+    while True:
+        for webhook in webhooks:
+            code = generate_code()
+            status, msg = send_to_webhook(webhook, code)
+            
+            if status == "RATE_LIMIT":
+                continue
+                
+            with lock:
+                if status is True:
+                    print(f"{GREEN}[+] Gönderildi: {code}{RESET}")
+                else:
+                    print(f"{RED}[-] Basarisiz: {msg}{RESET}")
+
+def main():
+    os.system('cls' if os.name == 'nt' else 'clear')
+    print(BANNER)
+    
+    webhook_input = input("Discord Webhook gir: ").strip()
+    thread_input = input("Thread gir: ").strip()
+    
+    if not webhook_input:
+        return main()
+        
+    try:
+        thread_count = int(thread_input)
+    except:
+        thread_count = 1
+        
+    if thread_count > 10:
+        print(f"{RED}Hata: Lutfen 5 veya 10 thread girin.{RESET}")
+        time.sleep(1)
+        return main() # Kendini yeniden başlatır
+        
+    if thread_count < 1: thread_count = 1
+    
+    webhooks = [url.strip() for url in webhook_input.split(",") if url.strip()]
+    
+    os.system('cls' if os.name == 'nt' else 'clear')
+    print(BANNER)
+    
+    for _ in range(thread_count):
+        t = threading.Thread(target=worker, args=(webhooks,), daemon=True)
+        t.start()
+        
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        sys.exit(0)
+
+if __name__ == "__main__":
+    main()
