@@ -1,0 +1,65 @@
+import undetected_chromedriver as uc
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.action_chains import ActionChains
+import time
+import random
+
+def bypass_cf(url):
+    options = uc.ChromeOptions()
+    driver = uc.Chrome(options=options)
+    
+    try:
+        driver.get(url)
+        time.sleep(4)
+        
+        if "just a moment" in driver.title.lower() or "bir dakika" in driver.title.lower():
+            try:
+                actions = ActionChains(driver)
+                actions.move_by_offset(random.randint(50, 200), random.randint(50, 200)).perform()
+                time.sleep(1)
+            except:
+                pass
+
+            clicked = False
+            
+            try:
+                iframe = driver.find_element(By.CSS_SELECTOR, "iframe[src*='challenges.cloudflare.com']")
+                iframe.click()
+                clicked = True
+            except:
+                pass
+            
+            if not clicked:
+                try:
+                    shadow_script = """
+                        let host = document.querySelector('div[class*="cf-turnstile"]');
+                        if (host && host.shadowRoot) {
+                            let btn = host.shadowRoot.querySelector('input[type="checkbox"]');
+                            if (btn) { btn.click(); return true; }
+                        }
+                        return false;
+                    """
+                    clicked = driver.execute_script(shadow_script)
+                except:
+                    pass
+
+            if not clicked:
+                try:
+                    canvas = driver.find_element(By.TAG_NAME, "body")
+                    ActionChains(driver).move_to_element_with_offset(canvas, 50, 50).click().perform()
+                except:
+                    pass
+                    
+            time.sleep(6)
+            
+        return driver
+        
+    except Exception:
+        driver.quit()
+        return None
+
+if __name__ == "__main__":
+    target_url = "https://example.com"
+    driver = bypass_cf(target_url)
+    if driver:
+        print(driver.title)
