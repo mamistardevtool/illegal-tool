@@ -1,0 +1,89 @@
+import os
+import re
+import sys
+from colorama import init, Fore, Style
+
+init(autoreset=True)
+
+PROGRAM_ADI = "Sembol Kaldirma Araci"
+SURUM = "2.0"
+
+CIZGI_KARAKTERLERI = "─━│┃═║╌╍┄┅┈┉╼╾╺╽╠╣╦╩╬╔╗╚╝\\-_=~*"
+DESEN = re.compile(rf"[{re.escape(CIZGI_KARAKTERLERI)}]{{2,}}")
+
+BANNER = f"""{Fore.CYAN}
+███████╗███████╗███╗   ███╗██████╗  ██████╗ ██╗
+██╔════╝██╔════╝████╗ ████║██╔══██╗██╔═══██╗██║
+███████╗█████╗  ██╔████╔██║██████╔╝██║   ██║██║
+╚════██║██╔══╝  ██║╚██╔╝██║██╔══██╗██║   ██║██║
+███████║███████╗██║ ╚═╝ ██║██████╔╝╚██████╔╝███████╗
+╚══════╝╚══════╝╚═╝     ╚═╝╚═════╝  ╚═════╝ ╚══════╝
+{Style.RESET_ALL}
+{Fore.MAGENTA}        {PROGRAM_ADI} v{SURUM}{Style.RESET_ALL}
+{Fore.YELLOW}        by @Zevalsiz | KodifyTR{Style.RESET_ALL}
+"""
+
+
+def sembolleri_kaldir(metin):
+    return DESEN.sub("", metin)
+
+
+def dosyayi_oku(dosya_adi):
+    try:
+        with open(dosya_adi, "r", encoding="utf-8") as dosya:
+            return dosya.read()
+    except UnicodeDecodeError:
+        with open(dosya_adi, "r", encoding="latin-1") as dosya:
+            return dosya.read()
+
+
+def cikti_dosya_adi_olustur(dosya_adi):
+    ad, uzanti = os.path.splitext(dosya_adi)
+    return f"{ad}_temiz{uzanti or '.txt'}"
+
+
+def istatistik_goster(ham_metin, temiz_metin):
+    kaldirilan = len(ham_metin) - len(temiz_metin)
+    print(f"{Fore.YELLOW}[i] Toplam kaldirilan karakter sayisi: {Fore.CYAN}{kaldirilan}{Style.RESET_ALL}")
+
+
+def main():
+    print(BANNER)
+
+    dosya_adi = input(
+        f"{Fore.GREEN}➤ Islenecek dosyanin adini girin (orn: metin.txt): {Style.RESET_ALL}"
+    ).strip()
+
+    if not dosya_adi:
+        print(f"{Fore.RED}[HATA] Dosya adi bos olamaz.{Style.RESET_ALL}")
+        sys.exit(1)
+
+    if not os.path.isfile(dosya_adi):
+        print(f"{Fore.RED}[HATA] {dosya_adi} adinda bir dosya bulunamadi.{Style.RESET_ALL}")
+        sys.exit(1)
+
+    try:
+        icerik = dosyayi_oku(dosya_adi)
+    except Exception as hata:
+        print(f"{Fore.RED}[HATA] Dosya okunurken bir sorun olustu: {hata}{Style.RESET_ALL}")
+        sys.exit(1)
+
+    print(f"{Fore.YELLOW}[...] Isleniyor, lutfen bekleyin...{Style.RESET_ALL}")
+
+    temiz_icerik = sembolleri_kaldir(icerik)
+    cikti_adi = cikti_dosya_adi_olustur(dosya_adi)
+
+    try:
+        with open(cikti_adi, "w", encoding="utf-8") as dosya:
+            dosya.write(temiz_icerik)
+    except Exception as hata:
+        print(f"{Fore.RED}[HATA] Dosya kaydedilirken bir sorun olustu: {hata}{Style.RESET_ALL}")
+        sys.exit(1)
+
+    print(f"{Fore.GREEN}[OK] Semboller kaldirildi ve dosya kaydedildi: {Fore.CYAN}{cikti_adi}{Style.RESET_ALL}")
+    istatistik_goster(icerik, temiz_icerik)
+    print(f"{Fore.YELLOW}\n@Zevalsiz | KodifyTR{Style.RESET_ALL}")
+
+
+if __name__ == "__main__":
+    main()
