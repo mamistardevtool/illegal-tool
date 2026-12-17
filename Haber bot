@@ -1,0 +1,160 @@
+import time
+import threading
+import sqlite3
+import feedparser
+import telebot
+from telebot import types
+
+BOT_TOKEN = "TOKEN"
+bot = telebot.TeleBot(BOT_TOKEN)
+
+DB_PATH = "haber_bot.db"
+RSS_URLS = [
+    "https://www.cnnturk.com/feed/rss/all/news",
+    "https://www.haberturk.com/rss/kategori/gundem.xml"
+]
+
+_db_lock = threading.Lock()
+
+
+def db_baglan():
+    return sqlite3.connect(DB_PATH, check_same_thread=False)
+
+
+def db_init():
+    with _db_lock, db_baglan() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS kanallar (
+                chat_id INTEGER PRIMARY KEY
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS gonderilen_haberler (
+                link TEXT PRIMARY KEY
+            )
+        """)
+        conn.commit()
+
+
+def kanal_ekle(chat_id):
+    with _db_lock, db_baglan() as conn:
+        conn.execute("INSERT OR IGNORE INTO kanallar (chat_id) VALUES (?)", (chat_id,))
+        conn.commit()
+
+
+def kanal_sil(chat_id):
+    with _db_lock, db_baglan() as conn:
+        conn.execute("DELETE FROM kanallar WHERE chat_id = ?", (chat_id,))
+        conn.commit()
+
+
+def kanallari_getir():
+    with _db_lock, db_baglan() as conn:
+        rows = conn.execute("SELECT chat_id FROM kanallar").fetchall()
+    return [r[0] for r in rows]
+
+
+def haber_gonderildi_mi(link):
+    with _db_lock, db_baglan() as conn:
+        row = conn.execute("SELECT 1 FROM gonderilen_haberler WHERE link = ?", (link,)).fetchone()
+    return row is not None
+
+
+def haber_gonderildi_isaretle(link):
+    with _db_lock, db_baglan() as conn:
+        conn.execute("INSERT OR IGNORE INTO gonderilen_haberler (link) VALUES (?)", (link,))
+        conn.commit()
+
+
+@bot.message_handler(commands=['start', 'help'], chat_types=['private'])
+def send_welcome(message):
+    metin = (
+        "🤖 **Haber Botuna Hoş Geldiniz!**\n\n"
+        "Kullanışlı olmam için beni kanalınıza ekleyip **yönetici (admin)** yapmanız yeterlidir.\n"
+        "Kanalınıza eklendiğimde otomatik olarak haber göndermeye başlarım.\n\n"
+        "👤 *Geliştirici: @Zevalsiz*"
+    )
+    bot.reply_to(message, metin, parse_mode="Markdown")
+
+
+@bot.my_chat_member_handler()
+def bot_kullanici_durumu_degisti(event: types.ChatMemberUpdated):
+    chat = event.chat
+    new_status = event.new_chat_member.status
+
+    if chat.type != "channel":
+        return
+
+    if new_status in ["administrator", "member"]:
+        kanal_ekle(chat.id)
+
+        kanal_ismi = chat.title
+        davet_linki = f"https://t.me/{chat.username}" if chat.username else "Gizli / Yok"
+
+        onay_mesaji = (
+            "✅ **Kanalınız alındı!**\n\n"
+            f"📌 **Kanal İsmi:** {kanal_ismi}\n"
+            f"🔗 **Davet Linki:** {davet_linki}\n\n"
+            "Haberler bu kanala gönderilmeye başlanacaktır.\n\n"
+            "👤 *Geliştirici: @Zevalsiz*"
+        )
+
+        try:
+            bot.send_message(chat.id, onay_mesaji, parse_mode="Markdown")
+        except Exception as e:
+            print(f"Kanal onay mesajı hatası: {e}")
+
+    elif new_status in ["left", "kicked"]:
+        kanal_sil(chat.id)
+
+
+def mesaj_sil_zamanli(chat_id, message_id, saniye=3600):
+    time.sleep(saniye)
+    try:
+        bot.delete_message(chat_id, message_id)
+        print(f"[{chat_id}] {message_id} ID'li haber 1 saat dolduğu için silindi.")
+    except Exception as e:
+        print(f"Mesaj silme hatası: {e}")
+
+
+def haber_dongusu():
+    while True:
+        kanallar = kanallari_getir()
+        if kanallar:
+            print("Haberler kontrol ediliyor...")
+            for url in RSS_URLS:
+                feed = feedparser.parse(url)
+                for entry in feed.entries[:2]:
+                    link = entry.link
+                    title = entry.title
+
+                    if not haber_gonderildi_mi(link):
+                        mesaj = (
+                            f"📰 **{title}**\n\n"
+                            f"🔗 [Habere Git]({link})\n\n"
+                            "⏳ *Bu haber 1 saat sonra silinecektir.*\n\n"
+                            "👤 *@Zevalsiz*"
+                        )
+
+                        for channel_id in kanallar:
+                            try:
+                                sent_msg = bot.send_message(channel_id, mesaj, parse_mode="Markdown")
+                                threading.Thread(
+                                    target=mesaj_sil_zamanli,
+                                    args=(channel_id, sent_msg.message_id, 3600)
+                                ).start()
+                            except Exception as e:
+                                print(f"Haber gönderme hatası ({channel_id}): {e}")
+
+                        haber_gonderildi_isaretle(link)
+                        time.sleep(2)
+
+        time.sleep(300)
+
+
+if __name__ == "__main__":
+    db_init()
+    threading.Thread(target=haber_dongusu, daemon=True).start()
+
+    print("Bot aktif, güncellemeler dinleniyor...")
+    bot.infinity_polling(allowed_updates=["message", "my_chat_member"])
