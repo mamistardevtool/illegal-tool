@@ -1,0 +1,141 @@
+import os, re, sys, time, base64, requests, urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+try:
+    from colorama import Fore, Style, init
+    init(autoreset=True)
+except ImportError:
+    class Dummy:
+        def __getattr__(self, name): return ""
+    Fore = Style = Dummy()
+    def init(*a): pass
+
+KATEGORILER = [
+    ("1", "İntihara Yönlendirme"), ("2", "Çocukların Cinsel İstismarı"),
+    ("3", "Uyuşturucu Veya Uyarıcı Madde Kullanımı"), ("4", "Sağlık İçin Tehlikeli Madde Temini"),
+    ("5", "Müstehcenlik"), ("6", "Fuhuş"), ("7", "Kumar"),
+    ("8", "Atatürk Aleyhine İşlenen Suçlar"), ("9", "Yasaklı Bahis"),
+]
+BASE = "https://ihbarweb.org.tr"
+_ENC_KEY = "SzgxNTAwNjIxNTcxMDcwODg5NTc="
+API_KEY = base64.b64decode(_ENC_KEY).decode("utf-8")
+
+def ekran_temizle():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def banner_yaz():
+    ih = f"{Fore.BLUE}{Style.BRIGHT}\n   ___ _   _ \n  |_ _| | | |\n   | || |_| |\n   | ||  _  |\n  |___|_| |_|{Style.RESET_ALL}"
+    bar = f"{Fore.RED}{Style.BRIGHT}\n   ____   _    ____  \n  | __ ) / \\  |  _ \\ \n  |  _ \\/ _ \\ | |_) |\n  | |_) / ___ \\|  _ < \n  |____/_/   \\_\\_| \\_\\{Style.RESET_ALL}"
+    for l1, l2 in zip(ih.strip("\n").split("\n"), bar.strip("\n").split("\n")):
+        print(l1 + " " + l2)
+    print()
+    print(f"  {Fore.YELLOW}Mamistardev - [Kurucu]{Style.RESET_ALL}")
+    print(f"  {Fore.WHITE}Pazarhane #Kralliyet Tools{Style.RESET_ALL}")
+    print(f"  {Fore.LIGHTBLACK_EX}────────────────────────────────────────────────{Style.RESET_ALL}\n")
+
+def kodu_otomatik_oku(img_data):
+    print(f"  {Fore.CYAN}[*] Captcha okunuyor...{Style.RESET_ALL}")
+    payload = {
+        'apikey': API_KEY, 'language': 'eng', 'isOverlayRequired': False,
+        'OCREngine': '2', 'scale': 'True', 'filetype': 'Auto'
+    }
+    files = {'file': ('captcha.png', img_data, 'image/png')}
+    
+    try:
+        req = requests.post('https://api.ocr.space/parse/image', data=payload, files=files, timeout=20)
+        res = req.json()
+        if res.get("IsErroredOnProcessing"): return None
+        parsed = res.get("ParsedResults")
+        if not parsed: return None
+        text = parsed[0]["ParsedText"]
+        return re.sub(r'[^a-zA-Z0-9]', '', text).strip().upper()
+    except Exception:
+        return None
+
+def ihbar_gonder():
+    ekran_temizle()
+    banner_yaz()
+
+    for num, ad in KATEGORILER:
+        print(f"  {Fore.WHITE}[{num}] {ad}{Style.RESET_ALL}")
+    kat = input(f"\n  {Fore.CYAN}Seçim 🚔 → {Style.RESET_ALL}").strip()
+    if not kat.isdigit() or not (1 <= int(kat) <= 9):
+        print(f"  {Fore.RED}[!] Hata! Geçersiz.{Style.RESET_ALL}"); time.sleep(2); return
+
+    ekran_temizle()
+    banner_yaz()
+
+    adres = input(f"  {Fore.WHITE}Url Adres:{Style.RESET_ALL} ").strip()
+    detay = input(f"  {Fore.WHITE}İhbar Açıklama:{Style.RESET_ALL} ").strip()
+    tarih = input(f"  {Fore.WHITE}Tarih (GG.AA.YYYY) [06.11.2026]:{Style.RESET_ALL} ").strip() or "06.11.2026"
+    try:
+        gun, ay, yil = tarih.split(".")
+    except ValueError:
+        print(f"  {Fore.RED}[!] Hata: Tarih formatı GG.AA.YYYY olmalı.{Style.RESET_ALL}"); time.sleep(2); return
+
+    s = requests.Session()
+    s.headers.update({"User-Agent": "Mozilla/5.0", "Accept-Language": "tr"})
+    url = f"{BASE}/ihbar.php?subject={kat}"
+
+    print(f"\n  {Fore.CYAN}[*] Sunucuya bağlanılıyor...{Style.RESET_ALL}")
+    try:
+        r = s.get(url, verify=False, timeout=20)
+    except Exception:
+        print(f"  {Fore.RED}[!] Bağlantı hatası.{Style.RESET_ALL}"); return
+
+    token = re.search(r'name="token"\s+value="([^"]+)"', r.text)
+    cap   = re.search(r'<img[^>]*src="([^"]*captcha[^"]*)"', r.text, re.I)
+    
+    if not token or not cap:
+        print(f"  {Fore.RED}[!] Token veya captcha bulunamadı.{Style.RESET_ALL}"); return
+
+    cap_url = cap.group(1)
+    if cap_url.startswith("/"): cap_url = BASE + cap_url
+    elif not cap_url.startswith("http"): cap_url = BASE + "/" + cap_url
+
+    img_data = s.get(cap_url, verify=False, timeout=15).content
+    kod = kodu_otomatik_oku(img_data)
+    
+    if not kod:
+        print(f"  {Fore.RED}[!] Kodu okuyamadı.{Style.RESET_ALL}"); time.sleep(2); return
+
+    print(f"  {Fore.GREEN}[+] Okunan Kod: {Style.RESET_ALL}{Fore.WHITE}{Style.BRIGHT}{kod}{Style.RESET_ALL}")
+
+    payload = {
+        "ihbar": kat, "token": token.group(1), "tar": "",
+        "adres": adres, "detay": detay,
+        "gun": gun, "ay": ay, "yil": yil,
+        "suc": "1", "security_code": kod,
+    }
+
+    print(f"\n  {Fore.CYAN}[*] İhbar Gönderiliyor...{Style.RESET_ALL}")
+    r2 = s.post(url, data=payload, verify=False, timeout=25, allow_redirects=True)
+
+    if "index.php" in r2.url:
+        print(f"\n  {Fore.GREEN}{Style.BRIGHT}[✔] İhbar KABUL EDİLDİ!{Style.RESET_ALL}")
+    elif "security_code" in r2.text:
+        print(f"\n  {Fore.RED}[✘] Kod yanlış okundu.{Style.RESET_ALL}")
+    else:
+        print(f"\n  {Fore.YELLOW}[?] Belirsiz (Status: {r2.status_code}).{Style.RESET_ALL}")
+
+def ana_menu():
+    while True:
+        ekran_temizle()
+        banner_yaz()
+        print(f"  {Fore.WHITE}[1] İhbar At{Style.RESET_ALL}")
+        print(f"  {Fore.WHITE}[0] Çıkış{Style.RESET_ALL}\n")
+        sec = input(f"  {Fore.CYAN}Seçim 🚔 → {Style.RESET_ALL}").strip()
+        if sec == "1":
+            ihbar_gonder()
+            print()
+            input(f"  {Fore.LIGHTBLACK_EX}Devam için Enter…{Style.RESET_ALL}")
+        elif sec == "0":
+            ekran_temizle()
+            print(f"  {Fore.RED}Görüşürüz.{Style.RESET_ALL}")
+            sys.exit(0)
+
+if __name__ == "__main__":
+    try:
+        ana_menu()
+    except KeyboardInterrupt:
+        print(f"\n  {Fore.RED}[*] Durduruldu.{Style.RESET_ALL}")
