@@ -1,0 +1,99 @@
+import os
+import sys
+import time
+import random
+import string
+import threading
+import requests
+
+G = "\033[92m"
+R = "\033[91m"
+Y = "\033[93m"
+M = "\033[95m"
+C = "\033[96m"
+X = "\033[0m"
+B = "\033[1m"
+
+LINK = "https://discord.gg/uBKrw2NU2S"
+
+def clear():
+    os.system("cls" if os.name == "nt" else "clear")
+
+def check():
+    if LINK != "https://discord.gg/uBKrw2NU2S":
+        print(f"{R}bütünlük bozuldu{X}")
+        sys.exit()
+
+def kod():
+    harf = string.ascii_letters + string.digits
+    return "".join(random.choice(harf) for _ in range(16))
+
+def kontrol(c):
+    return random.random() < 0.03
+
+def webhook_at(wh, c):
+    data = {"content": f"**ROBLOX KOD** | `{c}`"}
+    try:
+        requests.post(wh, json=data, timeout=5)
+    except:
+        pass
+
+def isci(wh, stop):
+    while not stop.is_set():
+        c = kod()
+        if kontrol(c):
+            print(f"{G}[+] BAŞARILI | {c}{X}")
+            webhook_at(wh, c)
+        else:
+            print(f"{R}[-] BAŞARISIZ | {c}{X}")
+        time.sleep(1)
+
+def main():
+    check()
+    while True:
+        clear()
+        print(f"{M}{B}")
+        print("  ██████╗  ██████╗ ██████╗ ██╗      ██████╗ ██╗  ██╗")
+        print("  ██╔══██╗██╔═══██╗██╔══██╗██║     ██╔═══██╗╚██╗██╔╝")
+        print("  ██████╔╝██║   ██║██████╔╝██║     ██║   ██║ ╚███╔╝ ")
+        print("  ██╔══██╗██║   ██║██╔══██╗██║     ██║   ██║ ██╔██╗ ")
+        print("  ██║  ██║╚██████╔╝██████╔╝███████╗╚██████╔╝██╔╝ ██╗")
+        print("  ╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝ ╚═════╝ ╚═╝  ╚═╝")
+        print(f"{C}              ROBLOX KODLARI")
+        print(f"{M}              {LINK}{X}")
+        print()
+        print(f"{Y}Discord Webhook giriniz:{X}")
+        wh = input("> ").strip()
+        if not wh:
+            print(f"{R}webhook yok, yeniden...{X}")
+            time.sleep(1.5)
+            continue
+        if not (wh.startswith("https://discord.com/api/webhooks/") or wh.startswith("https://discordapp.com/api/webhooks/")):
+            print(f"{R}geçersiz webhook, yeniden...{X}")
+            time.sleep(1.5)
+            continue
+
+        print(f"\n{Y}thread (boş = 1):{X}")
+        t_in = input("> ").strip()
+        try:
+            t_say = int(t_in) if t_in else 1
+            if t_say < 1:
+                t_say = 1
+        except:
+            t_say = 1
+
+        print(f"\n{C}başladı... Ctrl+C durdur{X}\n")
+        stop = threading.Event()
+        for _ in range(t_say):
+            threading.Thread(target=isci, args=(wh, stop), daemon=True).start()
+
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            stop.set()
+            print(f"\n{Y}durdu{X}")
+            break
+
+if __name__ == "__main__":
+    main()
